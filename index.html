@@ -292,12 +292,13 @@ root.addEventListener('change',function(ev){var t=ev.target;if(t.name==='type'&&
 root.addEventListener('change',function(ev){var t=ev.target,k=t.getAttribute&&t.getAttribute('data-sched');if(!k||isLocked())return;var p=k.split(':'),e=ev_(p[0]);if(!e)return;e[p[1]]=t.value;toast('Saved: '+e.name+' — '+whenText(e));touch()});
 root.addEventListener('focusout',function(){setTimeout(function(){if(cloud.renderPending&&!isEditing()){cloud.renderPending=false;render()}},0)});
 function cloudErr(e){cloud.status='error';cloud.err=(e&&(e.code||e.message))||String(e);safeRender()}
-function applyRemote(kind,arr){
+function applyRemote(kind,arr,viaRest){
+  if(!viaRest)sdkAlive();
   cloud.loaded[kind]=true;cloud.synced[kind]={};
   arr.forEach(function(o){cloud.synced[kind][o.id]=stable(o)});
   state[kind]=arr;checkReady();saveCloudCache();safeRender();
 }
-function applySettings(d){cloud.loaded.settings=true;cloud.hasSettings=!!d;if(d){state.alliance=d.alliance||'';state.oracleUrl=d.oracleUrl||'';state.oracleCmd=d.oracleCmd||'';state.shareUrl=d.shareUrl||'';state.mpTab=d.mpTab||''}cloud.synced.settings=d?stable(settingsObj()):null;checkReady();saveCloudCache();safeRender()}
+function applySettings(d,viaRest){if(!viaRest)sdkAlive();cloud.loaded.settings=true;cloud.hasSettings=!!d;if(d){state.alliance=d.alliance||'';state.oracleUrl=d.oracleUrl||'';state.oracleCmd=d.oracleCmd||'';state.shareUrl=d.shareUrl||'';state.mpTab=d.mpTab||''}cloud.synced.settings=d?stable(settingsObj()):null;checkReady();saveCloudCache();safeRender()}
 function checkReady(){if(cloud.loaded.members&&cloud.loaded.events&&cloud.loaded.settings){cloud.ready=true;cloud.status='live';cloud.empty=!state.members.length&&!state.events.length&&!cloud.hasSettings}}
 function syncNow(){
   if(!CLOUD||!cloud.ready||!cloud.user||!cloud.F)return;
@@ -313,19 +314,45 @@ function syncNow(){
   if(ops.length)cloud.empty=false;
 }
 function startCloud(){
+  cloud.mode='sdk';setTimeout(function(){if(!cloud.ready)startRest('slow')},8000);
   var base=window.KS_FB_BASE||'https://www.gstatic.com/firebasejs/12.19.0/';
   Promise.all([import(base+'firebase-app.js'),import(base+'firebase-firestore.js'),import(base+'firebase-auth.js')]).then(function(m){
-    var A=m[0],F=m[1],U=m[2];cloud.F=F;cloud.U=U;
+    var A=m[0],F=m[1],U=m[2];cloud.sdkF=F;if(cloud.mode!=='rest')cloud.F=F;cloud.U=U;
     var app=A.initializeApp(FIREBASE_CONFIG),db;
-    try{db=F.initializeFirestore(app,{ignoreUndefinedProperties:true,localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})})}catch(e){try{db=F.initializeFirestore(app,{ignoreUndefinedProperties:true})}catch(e2){db=F.getFirestore(app)}}
+    try{db=F.initializeFirestore(app,{ignoreUndefinedProperties:true,experimentalAutoDetectLongPolling:true,localCache:F.memoryLocalCache?F.memoryLocalCache():undefined})}catch(e){try{db=F.initializeFirestore(app,{ignoreUndefinedProperties:true})}catch(e2){db=F.getFirestore(app)}}
     cloud.db=db;cloud.auth=U.getAuth(app);
     U.onAuthStateChanged(cloud.auth,function(u){if(!u||!cloud.user||u.uid!==cloud.user.uid){ui.mp=null;ui.mpErr=''}cloud.user=u||null;if(!cloud.authKnown)countVisit();cloud.authKnown=true;safeRender()});
     F.onSnapshot(F.collection(db,'members'),function(snap){var arr=[];snap.forEach(function(d){var o=d.data();o.id=d.id;arr.push(o)});applyRemote('members',arr)},cloudErr);
     F.onSnapshot(F.collection(db,'events'),function(snap){var arr=[];snap.forEach(function(d){var o=d.data();o.id=d.id;arr.push(o)});applyRemote('events',arr)},cloudErr);
     F.onSnapshot(F.doc(db,'planner','settings'),function(d){applySettings(d.exists()?d.data():null)},cloudErr);
-    F.onSnapshot(F.collection(db,'signups'),function(snap){var arr=[];snap.forEach(function(d){var o=d.data();o.id=d.id;arr.push(o)});cloud.signups=arr;safeRender()},function(){cloud.signups=[]});
-  }).catch(function(e){cloud.status='offline';cloud.err=(e&&e.message)||String(e);render()});
+    F.onSnapshot(F.collection(db,'signups'),function(snap){var arr=[];snap.forEach(function(d){var o=d.data();o.id=d.id;arr.push(o)});if(cloud.mode!=='rest')cloud.signups=arr;safeRender()},function(){if(cloud.mode!=='rest')cloud.signups=[]});
+  }).catch(function(e){cloud.sdkErr=(e&&e.message)||String(e);startRest('blocked')});
 }
+/* ---------- Fallback: Firestore REST API (plain https requests) when the live connection can't start ---------- */
+function restBase(){return (window.KS_REST_BASE||'https://firestore.googleapis.com/v1/projects/'+FIREBASE_CONFIG.projectId+'/databases/(default)/documents')}
+function restKey(){return 'key='+encodeURIComponent(FIREBASE_CONFIG.apiKey)}
+function fsDec(v){if(!v)return null;if('stringValue' in v)return v.stringValue;if('integerValue' in v)return +v.integerValue;if('doubleValue' in v)return +v.doubleValue;if('booleanValue' in v)return v.booleanValue;if('nullValue' in v)return null;if('timestampValue' in v)return v.timestampValue;
+  if('arrayValue' in v)return (v.arrayValue.values||[]).map(fsDec);if('mapValue' in v){var o={},f=v.mapValue.fields||{};Object.keys(f).forEach(function(k){o[k]=fsDec(f[k])});return o}return null}
+function fsEnc(x){if(x===null||x===undefined)return {nullValue:null};if(typeof x==='boolean')return {booleanValue:x};if(typeof x==='number')return Number.isInteger(x)&&Math.abs(x)<9e15?{integerValue:String(x)}:{doubleValue:x};
+  if(typeof x==='string')return {stringValue:x};if(Array.isArray(x))return {arrayValue:{values:x.map(fsEnc)}};var f={};Object.keys(x).forEach(function(k){if(x[k]!==undefined)f[k]=fsEnc(x[k])});return {mapValue:{fields:f}}}
+function fsDoc(d){var o={},f=d.fields||{};Object.keys(f).forEach(function(k){o[k]=fsDec(f[k])});o.id=d.name.split('/').pop();return o}
+function restList(col){var out=[];var page=function(tok){return fetch(restBase()+'/'+col+'?pageSize=300&'+restKey()+(tok?'&pageToken='+encodeURIComponent(tok):'')).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}).then(function(j){(j.documents||[]).forEach(function(d){out.push(fsDoc(d))});return j.nextPageToken?page(j.nextPageToken):out})};return page('')}
+function restGet(col,id){return fetch(restBase()+'/'+col+'/'+encodeURIComponent(id)+'?'+restKey()).then(function(r){if(r.status===404)return null;if(!r.ok)throw new Error('HTTP '+r.status);return r.json().then(fsDoc)})}
+function restSet(col,id,data,mask){var q=restKey();if(mask)mask.forEach(function(k){q+='&updateMask.fieldPaths='+encodeURIComponent(k)});var f={};Object.keys(data).forEach(function(k){if(data[k]!==undefined)f[k]=fsEnc(data[k])});
+  return fetch(restBase()+'/'+col+'/'+encodeURIComponent(id)+'?'+q,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:f})}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(j){var e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.code=r.status===403?'permission-denied':'error';throw e})})}
+/* tiny stand-in for the Firestore functions the sign-up page uses */
+var restF={doc:function(db,col,id){return {col:col,id:id}},
+  writeBatch:function(){var ops=[];return {set:function(ref,data){ops.push([ref,data])},commit:function(){return Promise.all(ops.map(function(o){return restSet(o[0].col,o[0].id,o[1])})).then(function(){restLoad()})}}},
+  setDoc:function(ref,data,opt){return restSet(ref.col,ref.id,data,opt&&opt.merge?Object.keys(data):null).then(function(){restLoad()})},
+  getDoc:function(ref){return restGet(ref.col,ref.id).then(function(o){return {exists:function(){return !!o},data:function(){return o}}})}};
+function restLoad(){return Promise.all([restList('members'),restList('events'),restGet('planner','settings'),restList('signups').catch(function(){return []})]).then(function(r){
+    if(cloud.mode!=='rest')return;applyRemote('members',r[0],true);applyRemote('events',r[1],true);applySettings(r[2],true);cloud.signups=r[3];safeRender()})}
+function startRest(why){
+  if(cloud.ready||cloud.mode==='rest')return;cloud.mode='rest';cloud.restWhy=why;cloud.F=restF;cloud.status='connecting';safeRender();
+  restLoad().then(function(){if(cloud.mode!=='rest')return;cloud.restTimer=setInterval(function(){if(cloud.mode==='rest'&&!document.hidden)restLoad().catch(function(){})},45000)})
+  .catch(function(e){if(cloud.mode!=='rest')return;cloud.status='offline';cloud.err=(e&&e.message)||String(e);render()});
+}
+function sdkAlive(){if(cloud.mode==='rest'&&cloud.sdkF){cloud.mode='sdk';cloud.F=cloud.sdkF;if(cloud.restTimer)clearInterval(cloud.restTimer)}}
 function dayKey(d){d=d||new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function countVisit(){ /* members only (not a logged-in R4); a visit = once per browser tab per day; a visitor = once per browser */
@@ -362,6 +389,7 @@ function statsHtml(){
 var R4_DOMAIN='pantheon-planner.app'; /* usernames without @ become name@R4_DOMAIN */
 function r4Name(u){var e=(u&&u.email)||'';return e.slice(-(R4_DOMAIN.length+1))==='@'+R4_DOMAIN?e.slice(0,-(R4_DOMAIN.length+1)):e}
 function cloudLogin(email,pw){
+  if(cloud.mode==='rest'&&!cloud.sdkF){ui.loginErr='R4 login needs the full connection, which is blocked on this device/network — try another browser or network';return render()}
   if(email&&email.indexOf('@')<0)email=email.toLowerCase().replace(/\s+/g,'')+'@'+R4_DOMAIN;
   if(!cloud.U){ui.loginErr='Not connected yet — check your internet';return render()}
   cloud.U.signInWithEmailAndPassword(cloud.auth,email,pw).then(function(c){ui.login=false;ui.loginErr=false;toast('Logged in as '+(r4Name(c.user)||'R4'));render()},function(e){
@@ -465,10 +493,11 @@ function render(){
 
 function cloudBar(){
   var dot,txt;
-  if(!cloud.ready){dot=cloud.status==='offline'||cloud.status==='error'?'var(--red)':'var(--gold)';txt=cloud.status==='offline'?'⚠ Offline — showing the last loaded data':cloud.status==='error'?'⚠ Database error: '+esc(cloud.err||''):'Connecting to the database…'}
+  if(!cloud.ready){dot=cloud.status==='offline'||cloud.status==='error'?'var(--red)':'var(--gold)';txt=cloud.status==='offline'?'⚠ Can’t reach the database'+(state.events.length?' — showing the last loaded data':'')+' <button class="btn sm" data-allow data-act="reload">↻ Try again</button> <a href="#" data-allow data-act="connhelp" style="color:var(--gold2)">Why?</a>':cloud.status==='error'?'⚠ Database error: '+esc(cloud.err||'')+(/resource-exhausted|quota/i.test(cloud.err||'')?' (daily free limit reached — it resets at 09:00)':''):(cloud.mode==='rest'?'Connecting (backup route)…':'Connecting to the database…')}
   else if(cloud.pending){dot='var(--gold)';txt='Saving…'}
+  else if(cloud.mode==='rest'){dot='var(--green)';txt='Connected (backup route) · sign-ups work, updates every minute'}
   else{dot='var(--green)';txt=cloud.user?'Live · changes are saved for everyone':'Live · view only'}
-  return '<div class="savebar"><span class="dot" style="background:'+dot+'"></span><span class="small">'+txt+'</span>'+(cloud.ready&&!cloud.user?'<button class="btn gold sm" data-act="login">🔒 R4 login</button>':'')+'</div>';
+  return '<div class="savebar"><span class="dot" style="background:'+dot+'"></span><span class="small">'+txt+'</span>'+(cloud.ready&&!cloud.user&&cloud.mode!=='rest'?'<button class="btn gold sm" data-act="login">🔒 R4 login</button>':'')+'</div>'+(ui.connHelp?'<div class="hint" style="margin-top:8px"><b>Can’t connect?</b> Try these: <ul style="margin:6px 0 0;padding-left:20px"><li>Open the link in <b>Chrome</b> or <b>Safari</b> instead of inside Discord or the game (tap ⋯ → <i>Open in browser</i>).</li><li>Turn off an ad blocker, VPN or “private DNS” for this site, or switch between Wi-Fi and mobile data.</li><li>Refresh the page. If it still fails, send the R4s a screenshot of this message: <code>'+esc(cloud.err||cloud.sdkErr||'-')+'</code></li></ul></div>':'');
 }
 function saveBar(){
   var txt=dirty?'Saved in this browser · <b style="color:var(--gold2)">not yet in a file</b>':'Saved in this browser';
@@ -972,6 +1001,7 @@ function deleteSignups(ids,quiet){
 }
 /* ---------- what's new (add a new entry at the top for every update) ---------- */
 var CHANGELOG=[
+ {v:'2.29',date:'2026-11-28',title:'More reliable connection',items:['If the live database connection can’t start (blocked by an ad blocker, an in-app browser like Discord’s, a strict network or private mode), the app now switches to a backup route after a few seconds: events show up and sign-ups still work.','The live connection no longer uses the browser’s local database storage, which got stuck on some phones.','When nothing works, the status bar shows ↻ Try again and tips under “Why?”.']},
  {v:'2.28',date:'2026-11-11',title:'Hand-added players stay in events',items:['Players you add to an event yourself (on the event or from the Members tab) now show up under “Signed up per event” as ➕ Added by R4.','Import from sign-ups no longer removes them: it only adds players, and only takes out players who answered “Can’t join” / Offline (unless you added them yourself).']},
  {v:'2.27',date:'2026-11-11',title:'Correct TC levels from MightPulse',items:['MightPulse counts 5 steps per Truegold level (35 = TG1, 40 = TG2, 45 = TG3). The sync now converts this correctly — run 🔄 Sync from MightPulse once to fix levels that showed as TG10.']},
  {v:'2.26',date:'2026-11-11',title:'Simpler member updates',items:['The Members tab now uses only 🔄 Sync from MightPulse to update power, TC levels and names. The Kingshot Oracle buttons and the screenshot import are removed.']},
@@ -1275,6 +1305,8 @@ root.addEventListener('click',function(ev){
   var b=ev.target.closest('[data-act]');if(!b||b.tagName==='SELECT')return;
   var act=b.getAttribute('data-act');var r=route();var e=r.ev?ev_(r.ev):null;
   if(act==='download')return download();
+  if(act==='reload'){location.reload();return}
+  if(act==='connhelp'){ev.preventDefault();ui.connHelp=!ui.connHelp;return render()}
   if(act==='login'){ui.login=true;ui.loginErr=false;return render()}
   if(act==='closelogin'){ui.login=false;return render()}
   if(act==='lockme'){lockNow();toast('Locked — view only');return render()}
