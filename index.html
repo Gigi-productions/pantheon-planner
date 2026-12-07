@@ -345,7 +345,7 @@ function codeGateHtml(){
   return '<div class="card gate" data-allow><div class="gate-ico">🏛️</div><h2>Members only</h2><p>This planner is for members of <b>'+esc(state.alliance||'[THE] Pantheon')+'</b>. Enter the alliance code to continue — you only have to do this once on this device.</p>'
    +'<form data-form="code" class="row" style="gap:8px;flex-wrap:nowrap"><input type="text" name="code" placeholder="Alliance code" autocomplete="off" autocapitalize="characters" style="flex:1;font-size:16px" value="'+esc(ui.codeVal||'')+'"><button class="btn gold"'+(ui.codeBusy?' disabled':'')+'>'+(ui.codeBusy?'Checking…':'Enter')+'</button></form>'
    +(ui.codeErr?'<p class="small" style="color:#f3b3ab;margin:8px 0 0">'+esc(ui.codeErr)+'</p>':'')
-   +(cloud.anonErr?'<p class="small muted" style="margin:8px 0 0">Sign-in problem ('+esc(cloud.anonErr)+').</p>':'')
+   +(cloud.anonErr?'<p class="small" style="color:#f0a35b;margin:8px 0 0">'+(/admin-restricted|operation-not-allowed/.test(cloud.anonErr)?'The R4s still need to finish setting up the members-only login — please try again later.':'Sign-in problem')+' ('+esc(cloud.anonErr)+')</p>':'')
    +'<p class="muted small" style="margin:12px 0 0">Don’t have the code? Ask an R4 in the alliance chat.</p><p style="margin:10px 0 0"><button class="btn sm ghost" data-act="login">🔒 R4 login</button></p></div>';
 }
 function startCloud(){
