@@ -1394,7 +1394,7 @@ root.addEventListener('click',function(ev){
   if(act==='acclink'){var lk=b.getAttribute('data-link');(navigator.clipboard?navigator.clipboard.writeText(lk):Promise.reject()).then(function(){toast('Invite link copied')},function(){prompt('Copy this link:',lk)});return}
   if(act==='ntadd'){ui.notify=ui.notify||{to:[]};ui.notify.to.push({name:'',topic:newTopic(),on:true});return render()}
   if(act==='ntdel'){if(!confirm('Remove this R4 from notifications?'))return;ui.notify.to.splice(+b.getAttribute('data-i'),1);return render()}
-  if(act==='nttest'){var R=ui.notify.to[+b.getAttribute('data-i')];if(!R)return;ntfySend(R.topic,'🔔 Test from '+(state.alliance||'the planner'),'Notifications work for '+(R.name||'this R4')+'!',['white_check_mark']).then(function(r){toast(r.ok?'Test sent — check the phone':'ntfy error '+r.status)},function(){toast('Could not reach ntfy — check your internet')});return}
+  if(act==='nttest'){var R=ui.notify.to[+b.getAttribute('data-i')];if(!R)return;ntfySend(R.topic,'🔔 Test from '+(state.alliance||'the planner'),'Notifications work for '+(R.name||'this R4')+'!',['white_check_mark']).then(function(r){toast(r.ok?'Test sent — check the phone':'ntfy error '+r.status)},function(e){toast('Could not reach ntfy ('+((e&&e.message)||'error')+') — try another network, or turn off an ad blocker/VPN');ui.ntErr=1;render()});return}
   if(act==='ntsave'){var D={to:(ui.notify&&ui.notify.to||[]).map(function(r){return {name:String(r.name||'').trim().slice(0,30),topic:r.topic,on:!!r.on}})};cloud.sdkF.setDoc(cloud.sdkF.doc(cloud.db,'shared','notify'),D).then(function(){toast('✅ Notification settings saved')},function(e){toast('Could not save ('+((e&&e.code)||'error')+')')});return}
   if(act==='snow'){ev.preventDefault();lsSet('ks-nosnow',lsGet('ks-nosnow')===1?0:1);return render()}
   if(act==='reload'){location.reload();return}
@@ -1568,7 +1568,8 @@ var NTFY=window.KS_NTFY||'https://ntfy.sh';
 function loadNotify(){if(ui.notify||ui.notifyLoading||!CLOUD)return;ui.notifyLoading=true;
   var ok=function(d){ui.notify=d&&d.to?d:{to:[]};ui.notifyLoading=false;safeRender()},bad=function(){ui.notify={to:[]};ui.notifyLoading=false};
   if(cloud.mode==='rest')restGet('shared','notify').then(ok,bad);else if(cloud.sdkF&&cloud.db)cloud.sdkF.getDoc(cloud.sdkF.doc(cloud.db,'shared','notify')).then(function(x){ok(x.exists()?x.data():null)},bad);else ui.notifyLoading=false}
-function ntfySend(topic,title,msg,tags){return fetch(NTFY+'/',{method:'POST',body:JSON.stringify({topic:topic,title:title,message:msg,tags:tags||[],click:location.href.split('#')[0].split('?')[0]+'#signup'})})}
+function ntfySend(topic,title,msg,tags){var q='?title='+encodeURIComponent(title)+'&tags='+encodeURIComponent((tags||[]).join(','))+'&click='+encodeURIComponent(location.href.split('#')[0].split('?')[0]+'#signup');
+  return fetch(NTFY+'/'+encodeURIComponent(topic)+q,{method:'POST',body:msg})}
 function notifyR4s(title,msg,tags){var N=ui.notify;if(!N||!N.to)return;N.to.forEach(function(r){if(r.on&&r.topic)ntfySend(r.topic,title,msg,tags).catch(function(){})})}
 function newTopic(){var c='abcdefghijkmnpqrstuvwxyz23456789',t='pantheon-';for(var i=0;i<12;i++)t+=c[Math.floor(Math.random()*c.length)];return t}
 function notifyHtml(){
@@ -1577,6 +1578,7 @@ function notifyHtml(){
   if(!N)return h+'<p class="muted small">Loading…</p></div>';
   if(!N.to.length)h+='<p class="small muted">Nobody gets notifications yet.</p>';
   N.to.forEach(function(r,i){h+='<div class="row ntrow" style="gap:8px;align-items:center;margin-bottom:8px"><label class="tgl" title="On / off"><input type="checkbox" data-nt="on" data-i="'+i+'"'+(r.on?' checked':'')+'><span></span></label><input type="text" data-nt="name" data-i="'+i+'" value="'+esc(r.name||'')+'" placeholder="R4 name" style="width:120px"><code class="small" style="user-select:all">'+esc(r.topic)+'</code><button class="btn sm" data-act="nttest" data-i="'+i+'">Test</button><button class="btn sm ghost danger" data-act="ntdel" data-i="'+i+'">×</button></div>'});
+  if(ui.ntErr)h+='<p class="small" style="color:#f0a35b">This browser couldn’t reach ntfy.sh. Check: open <a href="https://ntfy.sh/app" target="_blank" rel="noopener" style="color:var(--gold2)">ntfy.sh/app</a> in this browser — if that doesn’t load either, your network, VPN or ad blocker blocks it. Members’ sign-ups still send notifications from their own phones.</p>';
   h+='<div class="row" style="gap:8px;margin-top:6px"><button class="btn sm" data-act="ntadd">+ Add R4</button><button class="btn gold sm" data-act="ntsave">Save</button></div>';
   h+='<details class="small" style="margin-top:10px"><summary class="muted">How to set it up on a phone</summary><ol style="margin:6px 0 0;padding-left:20px;line-height:1.7"><li>Click <b>+ Add R4</b>, type the name and <b>Save</b>. A secret topic (like <code>pantheon-x7k2…</code>) is made for that R4.</li><li>On that R4’s phone: install <b>ntfy</b> → tap <b>+</b> → type the topic exactly → <b>Subscribe</b>.</li><li>Click <b>Test</b> here: the phone should buzz within a few seconds.</li><li>Switch the toggle off to pause someone’s notifications; × removes them.</li></ol><p class="muted" style="margin:6px 0 0">Keep the topics private: anyone who knows a topic can read its messages.</p></details>';
   return h+'</div>'}
