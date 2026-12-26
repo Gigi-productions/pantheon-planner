@@ -1403,7 +1403,7 @@ root.addEventListener('click',function(ev){
   if(act==='acclink'){var lk=b.getAttribute('data-link');(navigator.clipboard?navigator.clipboard.writeText(lk):Promise.reject()).then(function(){toast('Invite link copied')},function(){prompt('Copy this link:',lk)});return}
   if(act==='ntsave'||act==='nttest'){var N0=ui.notify||{},rl=((root.querySelector('#ntRelay')||{}).value||'').trim(),on=!!(root.querySelector('#ntOn')||{}).checked,ty={};root.querySelectorAll('[data-ntt]').forEach(function(x){ty[x.getAttribute('data-ntt')]=x.checked});
     var D={on:on,relay:relayBase({relay:rl}),types:ty};ui.notify=D;
-    if(act==='nttest'){discordSend(D,'🔔 Test from '+(state.alliance||'the planner')+' — sign-up notifications work!').then(function(){toast('✅ Test posted — check the Discord channel')},function(e){toast('Not posted: '+((e&&e.message)||'error'))});return}
+    if(act==='nttest'){discordSend(D,'🔔 Test — it works!').then(function(){toast('✅ Test posted — check the Discord channel')},function(e){toast('Not posted: '+((e&&e.message)||'error'))});return}
     cloud.sdkF.setDoc(cloud.sdkF.doc(cloud.db,'shared','notify'),D).then(function(){toast('✅ Notification settings saved');render()},function(e){toast('Could not save ('+((e&&e.code)||'error')+')')});return}
   if(act==='snow'){ev.preventDefault();lsSet('ks-nosnow',lsGet('ks-nosnow')===1?0:1);return render()}
   if(act==='reload'){location.reload();return}
