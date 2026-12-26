@@ -931,7 +931,7 @@ function submitSignup(eid,value){
   var ptxt=String(ui.suPowerVal||'').trim();if(ptxt){var pw=parsePower(ptxt);if(!(pw>=100000&&pw<100000000000)){toast('Power not understood — write it like 85.2M, or leave it empty');return}data.power=pw}
   else if(prev&&prev.power)data.power=prev.power;
   var b=cloud.F.writeBatch(cloud.db);b.set(cloud.F.doc(cloud.db,'signups',id),data);ui.suBusy=true;render();
-  b.commit().then(function(){ui.suBusy=false;ui.suPowerVal=data.power?fmt(data.power):'';lsSet('ks-me',{sel:sel,typed:ui.suTyped||''});ui.suThanks={eid:eid,a:value,name:name};if(!cloud.user){var isNewName=!mid,kind=isNewName?'new':(value==='sub'?'sub':(value==='out'||value==='off')?'out':'in');notifyR4s(kind,'📝 **'+name+'**'+(isNewName?' *(new name — accept on the Sign-up tab)*':'')+' — '+e.name+(e.legion==='1'||e.legion==='2'?' · Legion '+e.legion:'')+': '+ANS[value]+(data.note?'\n> '+data.note:''))}toast('✅ Saved: '+name+' — '+e.name+': '+ANS[value].replace(/^\S+\s/,''));safeRender()},
+  b.commit().then(function(){ui.suBusy=false;ui.suPowerVal=data.power?fmt(data.power):'';lsSet('ks-me',{sel:sel,typed:ui.suTyped||''});ui.suThanks={eid:eid,a:value,name:name};{var isNewName=!mid,kind=isNewName?'new':(value==='sub'?'sub':(value==='out'||value==='off')?'out':'in');notifyR4s(kind,'📝 **'+name+'**'+(isNewName?' *(new name — accept on the Sign-up tab)*':'')+' — '+e.name+(e.legion==='1'||e.legion==='2'?' · Legion '+e.legion:'')+': '+ANS[value]+(data.note?'\n> '+data.note:''))}toast('✅ Saved: '+name+' — '+e.name+': '+ANS[value].replace(/^\S+\s/,''));safeRender()},
     function(er){ui.suBusy=false;toast('Could not save ('+((er&&er.code)||'error')+') — try again');safeRender()});
 }
 /* ---------- per-event sign-up answers ---------- */
@@ -1572,12 +1572,13 @@ function accessHtml(){
   h+='<details class="small" style="margin-top:10px"><summary class="muted">Turning it on — 3 steps</summary><ol style="margin:6px 0 0;padding-left:20px;line-height:1.7"><li>Save a code here <b>first</b>.</li><li>Firebase → Authentication → Sign-in method → enable <b>Anonymous</b>.</li><li>Paste the new Firestore rules and publish. From then on the code is required.</li></ol></details>';
   return h+'</div>'}
 /* ---------- R4 notifications: posted in a private Discord channel through the Cloudflare relay ---------- */
-function loadNotify(){if(ui.notify||ui.notifyLoading||!CLOUD)return;ui.notifyLoading=true;
-  var ok=function(d){ui.notify=d&&typeof d==='object'?d:{};ui.notifyLoading=false;safeRender()},bad=function(){ui.notify={};ui.notifyLoading=false};
-  if(cloud.mode==='rest')restGet('shared','notify').then(ok,bad);else if(cloud.sdkF&&cloud.db)cloud.sdkF.getDoc(cloud.sdkF.doc(cloud.db,'shared','notify')).then(function(x){ok(x.exists()?x.data():null)},bad);else ui.notifyLoading=false}
+function loadNotify(){if(ui.notify)return Promise.resolve(ui.notify);if(ui.notifyLoading)return ui.notifyLoading;if(!CLOUD||Date.now()<(ui.notifyRetry||0))return Promise.resolve(null);
+  var ok=function(d){ui.notify=d&&typeof d==='object'?d:{};ui.notifyLoading=false;safeRender();return ui.notify},bad=function(){ui.notify=null;ui.notifyLoading=false;ui.notifyRetry=Date.now()+20000;return null};
+  var p;if(cloud.mode==='rest')p=restGet('shared','notify');else if(cloud.sdkF&&cloud.db)p=cloud.sdkF.getDoc(cloud.sdkF.doc(cloud.db,'shared','notify')).then(function(x){return x.exists()?x.data():null});else return Promise.resolve(null);
+  ui.notifyLoading=p.then(ok,bad);return ui.notifyLoading}
 function relayBase(N){var b=String((N&&N.relay)||'').trim().replace(/\/+$/,'').replace(/\/v1$/,'');if(b&&!/^https?:\/\//.test(b))b='https://'+b;return b}
 function discordSend(N,text){var b=relayBase(N);if(!b)return Promise.reject(new Error('No relay address'));return fetch(b+'/notify',{method:'POST',body:JSON.stringify({text:text})}).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(t||('HTTP '+r.status))});return r})}
-function notifyR4s(kind,text){var N=ui.notify;if(!N||!N.on||!relayBase(N))return;if(N.types&&N.types[kind]===false)return;discordSend(N,text).catch(function(){})}
+function notifyR4s(kind,text){if(!ui.notify){ui.notifyRetry=0;loadNotify().then(function(N){if(N)notifyR4s(kind,text)});return}var N=ui.notify;if(!N||!N.on||!relayBase(N))return;if(N.types&&N.types[kind]===false)return;discordSend(N,text).catch(function(){})}
 function notifyHtml(){
   if(!CLOUD||isLocked())return '';if(!ui.notify&&!ui.notifyLoading)setTimeout(loadNotify,0);var N=ui.notify;
   var h='<div class="card"><h2>🔔 R4 notifications (Discord)</h2><p class="muted small" style="margin:0 0 10px">Sign-ups are posted in the private R4 channel on Discord.</p>';
