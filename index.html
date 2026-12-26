@@ -931,7 +931,7 @@ function submitSignup(eid,value){
   var ptxt=String(ui.suPowerVal||'').trim();if(ptxt){var pw=parsePower(ptxt);if(!(pw>=100000&&pw<100000000000)){toast('Power not understood — write it like 85.2M, or leave it empty');return}data.power=pw}
   else if(prev&&prev.power)data.power=prev.power;
   var b=cloud.F.writeBatch(cloud.db);b.set(cloud.F.doc(cloud.db,'signups',id),data);ui.suBusy=true;render();
-  b.commit().then(function(){ui.suBusy=false;ui.suPowerVal=data.power?fmt(data.power):'';lsSet('ks-me',{sel:sel,typed:ui.suTyped||''});ui.suThanks={eid:eid,a:value,name:name};{var isNewName=!mid,kind=isNewName?'new':(value==='sub'?'sub':(value==='out'||value==='off')?'out':'in');notifyR4s(kind,'📝 **'+name+'**'+(isNewName?' *(new name — accept on the Sign-up tab)*':'')+' — '+e.name+(e.legion==='1'||e.legion==='2'?' · Legion '+e.legion:'')+': '+ANS[value]+(data.note?'\n> '+data.note:''))}toast('✅ Saved: '+name+' — '+e.name+': '+ANS[value].replace(/^\S+\s/,''));safeRender()},
+  b.commit().then(function(){ui.suBusy=false;ui.suPowerVal=data.power?fmt(data.power):'';lsSet('ks-me',{sel:sel,typed:ui.suTyped||''});ui.suThanks={eid:eid,a:value,name:name};if(!cloud.user){var isNewName=!mid,kind=isNewName?'new':(value==='sub'?'sub':(value==='out'||value==='off')?'out':'in');notifyR4s(kind,'**'+name+'** signed up for '+e.name+(e.legion==='1'||e.legion==='2'?' L'+e.legion:'')+' '+((value==='out'||value==='off')?'❌':value==='sub'?'🔁':'✅'))}toast('✅ Saved: '+name+' — '+e.name+': '+ANS[value].replace(/^\S+\s/,''));safeRender()},
     function(er){ui.suBusy=false;toast('Could not save ('+((er&&er.code)||'error')+') — try again');safeRender()});
 }
 /* ---------- per-event sign-up answers ---------- */
